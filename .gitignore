@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+*.env.local
+*.env.*.local
+.DS_Store
+*.log
+coverage/
+.prisma/
+prisma/migrations/dev.db
+Architecture Guidelines/
+Electronics Products Website/
