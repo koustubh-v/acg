@@ -1,0 +1,22 @@
+{
+  "name": "acg-aws-infra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AWS CDK Infrastructure as Code for Agent Commerce Gateway",
+  "scripts": {
+    "build": "tsc",
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --all",
+    "destroy": "cdk destroy --all"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.170.0",
+    "constructs": "^10.4.2"
+  },
+  "devDependencies": {
+    "aws-cdk": "^2.170.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

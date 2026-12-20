@@ -1,6 +1,8 @@
 import Redis from 'ioredis';
 import { env } from '../config/env.js';
 
+const useTls = env.REDIS_TLS_ENABLED || env.REDIS_URL.startsWith('rediss://');
+
 const redisOptions = {
   lazyConnect: true,
   retryStrategy: (times: number) => {
@@ -8,6 +10,7 @@ const redisOptions = {
     return Math.min(times * 100, 3000); 
   },
   ...(env.REDIS_PASSWORD ? { password: env.REDIS_PASSWORD } : {}),
+  ...(useTls ? { tls: {} } : {}),
 };
 
 export const redis = new Redis(env.REDIS_URL, redisOptions);

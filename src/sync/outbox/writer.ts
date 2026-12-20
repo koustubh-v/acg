@@ -1,5 +1,6 @@
 import { prisma } from '../../db/client.js';
 import { addOutboxJob } from '../../jobs/queues.js';
+import { getAwsConfig } from '../../infrastructure/aws/aws.config.js';
 import type { IROrder } from '../../types/ir.js';
 import type { Prisma } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
@@ -12,9 +13,11 @@ export interface OutboxEntryData {
 }
 
 /**
- * Write an outbox entry and immediately enqueue a BullMQ job to process it.
- * Both operations are atomic within the same DB transaction context:
- * the caller should pass this function inside a Prisma $transaction.
+ * Write an outbox entry atomically inside the caller's Prisma transaction.
+ * - When QUEUE_PROVIDER=existing: preserves existing BullMQ enqueue behavior.
+ * - When QUEUE_PROVIDER=sqs: commits only the DB row; the OutboxPublisher
+ *   picks up committed PENDING rows and publishes versioned envelopes to SQS.
+ *   Never performs an SQS network call inside a DB transaction.
  *
  * @returns the outbox entry ID
  */
@@ -36,7 +39,13 @@ export async function writeOutboxEntry(
     },
   });
 
-  await addOutboxJob({ outboxId, correlationId }, { delay: 100 });
+  const awsCfg = getAwsConfig();
+  const useExternalPublisher = awsCfg.queueProvider === 'sqs' && awsCfg.sqs.enabled;
+
+  if (!useExternalPublisher) {
+    // Preserve backward-compatible BullMQ enqueueing with short delay so callers inside $transaction can commit.
+    await addOutboxJob({ outboxId, correlationId }, { delay: 100 });
+  }
 
   return outboxId;
 }

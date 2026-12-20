@@ -1,0 +1,145 @@
+# Profile A: Minimal AWS EC2 Deployment (Docker Compose)
+# - PostgreSQL & Redis are private to the internal Docker network (NOT exposed publicly).
+# - Uses EC2 IAM instance profile for AWS SDK auth (SQS, Bedrock, S3, Secrets Manager).
+# - Caddy terminates HTTPS on ports 80/443 and proxies to api & dashboard.
+# Usage:
+#   docker compose -f docker-compose.aws.yml --env-file .env.production up -d --build
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-acg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: ${POSTGRES_DB:-acg_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - acg_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-acg} -d ${POSTGRES_DB:-acg_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}
+    volumes:
+      - redis_data:/data
+    networks:
+      - acg_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      ACG_RUN_MODE: api
+      PORT: 3000
+      HOST: 0.0.0.0
+      NODE_ENV: production
+      OUTBOX_PUBLISHER_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - acg_internal
+    stop_grace_period: 30s
+
+  outbox-publisher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      ACG_RUN_MODE: outbox-publisher
+      NODE_ENV: production
+      OUTBOX_PUBLISHER_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - acg_internal
+    stop_grace_period: 30s
+
+  sqs-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      ACG_RUN_MODE: sqs-worker
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - acg_internal
+    stop_grace_period: 45s
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      ACG_API_URL: http://api:3000
+      AUTH_TRUST_HOST: "true"
+      AUTH_SECRET: ${JWT_SECRET}
+    depends_on:
+      - api
+    networks:
+      - acg_internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ACG_DOMAIN: ${ACG_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - dashboard
+    networks:
+      - acg_internal
+
+networks:
+  acg_internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

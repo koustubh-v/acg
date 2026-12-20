@@ -108,8 +108,8 @@ export async function getMerchant(merchantId: string) {
         select: {
           productsEndpoint: true,
           productsArrayPath: true,
-          pollIntervalMinutes: true,
-          isPollingEnabled: true,
+          pollIntervalMs: true,
+          active: true,
           staleAfterSeconds: true,
           authType: true,
         },
@@ -129,6 +129,13 @@ export async function updateSyncConfig(
   configInput: unknown,
 ): Promise<void> {
   const config = MerchantSyncConfigSchema.parse(configInput);
+  const authConfigEncrypted = config.authValue
+    ? JSON.stringify({
+        ...(config.authHeaderName ? { headerName: config.authHeaderName } : {}),
+        value: config.authValue,
+      })
+    : null;
+  const pollIntervalMs = config.pollIntervalMinutes * 60 * 1000;
 
   await prisma.merchantSyncConfig.upsert({
     where: { merchantId },
@@ -141,10 +148,9 @@ export async function updateSyncConfig(
       fieldMap: config.fieldMap,
       productsArrayPath: config.productsArrayPath,
       authType: config.authType,
-      authHeaderName: config.authHeaderName ?? null,
-      authValueEncrypted: config.authValue ?? null,
-      pollIntervalMinutes: config.pollIntervalMinutes,
-      isPollingEnabled: config.isPollingEnabled,
+      authConfigEncrypted,
+      pollIntervalMs,
+      active: config.isPollingEnabled,
       staleAfterSeconds: config.staleAfterSeconds,
     },
     update: {
@@ -155,10 +161,9 @@ export async function updateSyncConfig(
       fieldMap: config.fieldMap,
       productsArrayPath: config.productsArrayPath,
       authType: config.authType,
-      authHeaderName: config.authHeaderName ?? null,
-      authValueEncrypted: config.authValue ?? null,
-      pollIntervalMinutes: config.pollIntervalMinutes,
-      isPollingEnabled: config.isPollingEnabled,
+      authConfigEncrypted,
+      pollIntervalMs,
+      active: config.isPollingEnabled,
       staleAfterSeconds: config.staleAfterSeconds,
     },
   });

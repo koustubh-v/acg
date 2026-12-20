@@ -46,8 +46,8 @@ export async function getMerchantSyncStatus(merchantId: string) {
           errorMessage: latestLog.errorMessage,
         }
       : null,
-    pollIntervalMinutes: config?.pollIntervalMinutes ?? null,
-    isPollingEnabled: config?.isPollingEnabled ?? false,
+    pollIntervalMinutes: config ? Math.round(config.pollIntervalMs / 60000) : null,
+    isPollingEnabled: config?.active ?? false,
     staleAfterSeconds: config?.staleAfterSeconds ?? null,
   };
 }
@@ -71,11 +71,14 @@ export async function pushOrderStatusToMerchant(
   });
 
   const merchant = order.merchant;
+  const paymentIntent = order.paymentIntents[0];
 
   await updateOrderStatus(orderId, newStatus);
 
   if (merchant.fulfillmentWebhookUrl && merchant.webhookSigningSecret) {
     await addWebhookNotifyJob({
+      outboxId: paymentIntent?.id ?? order.id,
+      merchantId: order.merchantId,
       targetUrl: merchant.fulfillmentWebhookUrl,
       event: 'acg.order.status_updated',
       payload: {
@@ -89,7 +92,6 @@ export async function pushOrderStatusToMerchant(
     });
   }
 
-  const paymentIntent = order.paymentIntents[0];
   if (paymentIntent) {
     await appendTransactionEvent({
       paymentIntentId: paymentIntent.id,

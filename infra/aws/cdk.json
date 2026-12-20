@@ -1,0 +1,11 @@
+{
+  "app": "npx tsx bin/acg-infra.ts",
+  "context": {
+    "environment": "demo",
+    "region": "ap-south-1",
+    "enableBedrock": true,
+    "enableS3Archives": true,
+    "enableScheduler": true,
+    "logRetentionDays": 14
+  }
+}

@@ -449,7 +449,12 @@ export async function commerceCancelCheckout(orderId: string): Promise<void> {
 
   await prisma.paymentIntent.update({
     where: { id: intent.id },
-    data: { status: 'CANCELLED' }
+    data: { status: 'FAILED' },
+  });
+
+  await prisma.order.update({
+    where: { id: intent.orderId },
+    data: { status: 'CANCELLED' },
   });
 
   await appendTransactionEvent({

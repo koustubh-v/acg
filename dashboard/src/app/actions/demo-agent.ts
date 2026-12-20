@@ -83,7 +83,7 @@ export async function runAgentDemo(prompt: string) {
           reason: responseData.error || 'Blocked by Gate Guardian', 
           rule: responseData.rule || 'unknown_rule',
           productTitle: product.title,
-          productPrice: product.price
+          productPrice: Number(product.price),
         };
       }
       return { success: false, reason: 'Checkout API failed', rule: 'system' };
@@ -93,7 +93,7 @@ export async function runAgentDemo(prompt: string) {
       success: true, 
       checkoutUrl: `/checkout/${responseData.checkoutToken}`,
       productTitle: product.title,
-      productPrice: product.price
+      productPrice: Number(product.price),
     };
 
   } catch (err: any) {

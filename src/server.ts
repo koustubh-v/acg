@@ -11,6 +11,8 @@ import { merchantWebhookRoutes } from './webhooks/merchant.js';
 import { acpRouter } from './acp/router.js';
 import { discoveryRouter } from './discovery/router.js';
 import { registerMcpServer } from './mcp/server.js';
+import { opsRoutes } from './ops/router.js';
+import { v4 as uuidv4 } from 'uuid';
 
 export async function buildServer() {
   const app = Fastify({
@@ -19,6 +21,17 @@ export async function buildServer() {
       ...(env.NODE_ENV === 'development'
         ? { transport: { target: 'pino-pretty', options: { colorize: true } } }
         : {}),
+      redact: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        '*.password',
+        '*.secret',
+        '*.token',
+      ],
+    },
+    genReqId: (req) => {
+      const incoming = req.headers['x-correlation-id'];
+      return typeof incoming === 'string' && incoming.length > 0 ? incoming : uuidv4();
     },
   });
 
@@ -26,8 +39,14 @@ export async function buildServer() {
     contentSecurityPolicy: false, 
   });
 
+  const allowedOrigins = env.CORS_ALLOWED_ORIGINS
+    ? env.CORS_ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+    : [];
+
   await app.register(cors, {
-    origin: env.NODE_ENV === 'production' ? false : true,
+    origin: env.NODE_ENV === 'production'
+      ? (allowedOrigins.length > 0 ? allowedOrigins : false)
+      : true,
   });
 
   await app.register(rateLimit, {
@@ -44,10 +63,17 @@ export async function buildServer() {
     secret: env.JWT_SECRET,
   });
 
+  app.addHook('onResponse', async (req, reply) => {
+    reply.header('x-correlation-id', req.id);
+  });
+
   app.get('/health', async () => ({
     status: 'ok',
     service: 'agent-commerce-gateway',
     version: '0.1.0',
+    mode: env.ACG_RUN_MODE,
+    awsEnabled: env.AWS_ENABLED,
+    queueProvider: env.QUEUE_PROVIDER,
     timestamp: new Date().toISOString(),
   }));
 
@@ -55,6 +81,7 @@ export async function buildServer() {
   await app.register(irRoutes);
   await app.register(razorpayWebhookRoutes);
   await app.register(merchantWebhookRoutes);
+  await app.register(opsRoutes);
 
   await app.register(acpRouter, { prefix: '/acp' });
   await app.register(discoveryRouter);

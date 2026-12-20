@@ -58,12 +58,24 @@ export const syncWorker = new Worker<SyncJobPayload>(
         'User-Agent': 'AgentCommerceGateway/1.0',
       };
 
-      if (config.authType === 'bearer' && config.authValueEncrypted) {
-        headers['Authorization'] = `Bearer ${config.authValueEncrypted}`; 
-      } else if (config.authType === 'api_key_header' && config.authHeaderName && config.authValueEncrypted) {
-        headers[config.authHeaderName] = config.authValueEncrypted;
-      } else if (config.authType === 'basic' && config.authValueEncrypted) {
-        headers['Authorization'] = `Basic ${config.authValueEncrypted}`;
+      let authHeaderName: string | undefined;
+      let authValue: string | undefined;
+      if (config.authConfigEncrypted) {
+        try {
+          const parsedAuth = JSON.parse(config.authConfigEncrypted) as { headerName?: string; value?: string };
+          authHeaderName = parsedAuth.headerName;
+          authValue = parsedAuth.value;
+        } catch {
+          authValue = config.authConfigEncrypted;
+        }
+      }
+
+      if (config.authType === 'bearer' && authValue) {
+        headers['Authorization'] = `Bearer ${authValue}`;
+      } else if (config.authType === 'api_key_header' && authHeaderName && authValue) {
+        headers[authHeaderName] = authValue;
+      } else if (config.authType === 'basic' && authValue) {
+        headers['Authorization'] = `Basic ${authValue}`;
       }
 
       const response = await fetch(config.productsEndpoint, { headers });

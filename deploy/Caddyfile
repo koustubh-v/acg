@@ -1,0 +1,19 @@
+{$ACG_DOMAIN::80} {
+	encode gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	@backend path /health /api/v1/* /acp/* /mcp /mcp/* /.well-known/* /llms.txt
+	handle @backend {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		reverse_proxy dashboard:3001
+	}
+}

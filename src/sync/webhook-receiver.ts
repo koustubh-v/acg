@@ -132,6 +132,8 @@ export async function processMerchantWebhook(
 
     if (merchant.webhookSigningSecret) {
       await addWebhookNotifyJob({
+        outboxId: paymentIntent?.id ?? order.id,
+        merchantId,
         targetUrl: order.agentCallbackUrl,
         event: `acg.${event}`,
         payload: {

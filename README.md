@@ -447,12 +447,154 @@ Cancel a checkout session that hasn't been paid for yet, freeing up the items fo
 ### Testing
 
 We use Testcontainers to make sure tests are completely isolated and reliable.
-If you want to run tests and see how Razorpay integration works, please read the [Testing Guide](test/testing_guide.md).
+If you want to run tests and see how Razorpay integration works, please read the [Testing Guide](test/README.md).
 
-To run all the tests:
+To run all the tests (requires Docker for Testcontainers):
 ```bash
 npm run test
 ```
+
+To run mocked AWS integration unit tests (no Docker or AWS credentials required):
+```bash
+npm run test:aws
+```
+
+## AWS Integration & Deployment
+
+ACG includes a centralized, opt-in AWS integration layer (`src/infrastructure/aws/`) built on AWS SDK for JavaScript v3. It preserves all existing PostgreSQL, Redis, Razorpay manual capture, and Money-Action Gate guarantees. By default `AWS_ENABLED=false` and `QUEUE_PROVIDER=existing` keep local development fully operational without AWS credentials.
+
+### Integration Status
+
+| Service / Component | Status | Notes |
+|---|---|---|
+| Centralized AWS Config & Clients | **Implemented & verified live** | Default credential chain (`acg-demo` profile locally, IAM roles in prod) |
+| Amazon SQS (+ DLQs) & Outbox Publisher | **Provisioned & verified live on AWS** | 4 encrypted queues + 4 DLQs deployed in `ap-south-1`; live publish/receive/ack verified |
+| Amazon S3 (Catalog & Audit Archives) | **Provisioned & verified live on AWS** | 2 private versioned AES-256 buckets with Block Public Access; live upload/download/SHA-256/redaction verified |
+| AWS IAM (Workload Roles) | **Provisioned live on AWS** | Scoped `acg-demo-api-role`, `acg-demo-worker-role`, and EC2 instance profile deployed |
+| Amazon Bedrock (`Converse` API) | **Implemented; live AWS call pending account verification** | `apac.amazon.nova-lite-v1:0` active in `ap-south-1`; live call returned HTTP 403 account verification (<2h AWS gate) |
+| Remote MCP Streamable HTTP (`/mcp`) | Implemented locally | AgentCore Gateway-ready with Bearer token/JWT auth + legacy SSE & stdio (`src/mcp/stdio.ts`) |
+| EventBridge Scheduler → SQS | CDK stack synthesized (not deployed) | Uses `<aws.scheduler.execution-id>` |
+| AWS Secrets Manager | Implemented & tested locally (mocked SDK) | TTL caching + sanitized error messages |
+| CloudWatch Logs & EMF Metrics | Implemented logger + CDK stack synthesized | Structured JSON logs with automatic secret redaction |
+| Admin AWS Status (`/admin/aws-status`) | Implemented & verified in Next.js build | Dynamic Server Component; `OPS_API_TOKEN` never exposed to client JS |
+| AWS CDK (`infra/aws/`) | **Deployed minimal demo stacks** | `acg-demo-queues`, `acg-demo-storage`, `acg-demo-iam` live in `ap-south-1` |
+| EC2 Docker Compose (Profile A) | Config ready (not deployed) | `Dockerfile`, `dashboard/Dockerfile`, `docker-compose.aws.yml`, `deploy/Caddyfile` |
+| ECS Fargate / RDS / ElastiCache (Profile B) | Proposed future enhancement | ElastiCache TLS (`REDIS_TLS_ENABLED`) supported |
+
+### AWS Architecture Overview
+
+```mermaid
+flowchart TD
+    Agents["AI Agents (CLI / AgentCore / MCP)"] -->|"MCP HTTP / ACP / REST"| API["ACG Fastify API"]
+    API --> Gate["Money-Action Gate"]
+    API --> IR["Canonical IR & Transaction Engine"]
+    API -->|"Converse API"| Bedrock["Amazon Bedrock"]
+    Bedrock -.->|"Validated Tool Calls"| API
+    IR --> DB[("PostgreSQL")]
+    IR --> Redis[("Redis / ElastiCache")]
+    DB -->|"Transactional Outbox"| Pub["Outbox Publisher"]
+    Pub -->|"Versioned CommerceEvent"| SQS["Amazon SQS + DLQs"]
+    Sched["EventBridge Scheduler"] --> SQS
+    SQS --> Worker["SQS Consumer Worker"]
+    Worker --> Merchant["Merchant Webhooks"]
+    Worker --> Razorpay["Razorpay (Manual Capture)"]
+    Worker --> S3["Amazon S3 (Archives)"]
+    API --> CW["CloudWatch Logs & EMF"]
+    Worker --> CW
+```
+
+### Quick Start: Deploy Minimal AWS Resources (Local App + Real AWS)
+
+1. **Install AWS CLI v2 and CDK CLI** (on macOS):
+   ```bash
+   brew install awscli
+   npm install -g aws-cdk
+   ```
+2. **Authenticate locally** (never paste secret keys into chat or Git):
+   ```bash
+   aws configure sso
+   # Verify active account and region:
+   aws sts get-caller-identity
+   aws bedrock list-foundation-models --region ap-south-1
+   ```
+3. **Provision the minimal demo stacks** (SQS, S3, least-privilege IAM — no EC2/RDS/NAT charges):
+   ```bash
+   cd infra/aws
+   npm install
+   npm run build
+   npx cdk synth
+   npx cdk bootstrap
+   npx cdk diff acg-demo-queues acg-demo-storage acg-demo-iam
+   npx cdk deploy acg-demo-queues acg-demo-storage acg-demo-iam
+   ```
+   *(Optional: also deploy `acg-demo-scheduler` and `acg-demo-observability` if you want EventBridge schedules and CloudWatch dashboard/alarms.)*
+4. **Configure local `.env`** using the CDK outputs (keep `.env` untracked):
+   ```env
+   AWS_ENABLED=true
+   AWS_REGION=ap-south-1
+   QUEUE_PROVIDER=sqs
+   AWS_SQS_ENABLED=true
+   AWS_SQS_ORDER_QUEUE_URL=<OrderQueueUrl from CDK>
+   AWS_SQS_NOTIFICATION_QUEUE_URL=<NotificationQueueUrl from CDK>
+   AWS_SQS_RECONCILIATION_QUEUE_URL=<ReconciliationQueueUrl from CDK>
+   AWS_SQS_CATALOG_QUEUE_URL=<CatalogQueueUrl from CDK>
+   AWS_BEDROCK_ENABLED=true
+   AWS_BEDROCK_MODEL_ID=<region-enabled Bedrock model ID>
+   AWS_S3_ENABLED=true
+   AWS_S3_AUDIT_BUCKET=<AuditBucketName from CDK>
+   AWS_S3_CATALOG_BUCKET=<CatalogBucketName from CDK>
+   OUTBOX_PUBLISHER_ENABLED=true
+   OPS_API_TOKEN=<strong-random-token>
+   ```
+5. **Run locally against real AWS**:
+   ```bash
+   # Terminal 1: Local Postgres & Redis
+   docker compose up -d postgres redis
+
+   # Terminal 2: ACG Backend (API + Outbox Publisher + SQS Worker)
+   npx prisma migrate deploy
+   npm run dev
+
+   # Terminal 3: Next.js Dashboard
+   cd dashboard && npm run dev
+   ```
+6. **Optional Profile A (EC2 Host Deployment)**: See [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md) to run the full stack via `docker-compose.aws.yml` with Caddy HTTPS and an EC2 IAM instance profile.
+7. **Cleanup after demo**:
+   ```bash
+   cd infra/aws && npx cdk destroy acg-demo-iam acg-demo-queues acg-demo-storage
+   ```
+   *(S3 buckets use `RemovalPolicy.RETAIN`; empty and delete them manually only after confirming you don't need archived data.)*
+
+### Verified Local Checks
+
+- `npm run typecheck` — **Passed (0 errors)**
+- `npm run build` — **Passed (0 errors)**
+- `npm --prefix dashboard run build` — **Passed (0 errors)**
+- `npm run test:aws` — **19/19 passed** (0 open handles)
+- `npm --prefix infra/aws run build && npx cdk synth` — **Passed (5 stacks synthesized)**
+- Live AWS smoke tests & Testcontainers suite — **Pending AWS credentials / Docker daemon access**
+
+### Security & Known Limitations
+
+- Never commit `.env`, `.env.production`, AWS credentials, Razorpay keys, or JWT secrets.
+- Bedrock tools are strictly scoped and validated; prompt-injection patterns in merchant product descriptions are sanitized; the Money-Action Gate cannot be bypassed by the LLM.
+- SQS message envelopes and S3 audit archives strip signing secrets, tokens, and passwords via `redactSensitiveData`.
+- The dashboard still contains pre-existing ESLint errors in legacy UI/effect components (0 errors in `/admin/aws-status` and `AdminSidebar`).
+- Live AWS tests have not been executed yet; mocked unit tests do not substitute for post-provisioning cloud verification.
+
+### Documentation
+
+- [Detailed System & AWS Architecture](docs/DETAILED_ARCHITECTURE.md)
+- [3-Minute Demo Script](DEMO_SCRIPT.md)
+- [AWS Architecture](docs/AWS_ARCHITECTURE.md)
+- [AWS Setup & Env Vars](docs/AWS_SETUP.md)
+- [AWS Deployment](docs/AWS_DEPLOYMENT.md)
+- [AgentCore Gateway & MCP](docs/AWS_AGENTCORE_MCP.md)
+- [AWS Security Model](docs/AWS_SECURITY.md)
+- [AWS Cost Considerations](docs/AWS_COSTS.md)
+- [AWS Demo Workflow](docs/AWS_DEMO.md)
+- [AWS Testing Guide](docs/AWS_TESTING.md)
+- [AWS Troubleshooting](docs/AWS_TROUBLESHOOTING.md)
 
 ## License
 

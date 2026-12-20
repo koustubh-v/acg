@@ -1,8 +1,11 @@
 node_modules/
 dist/
 .env
+.env.production
 *.env.local
 *.env.*.local
+infra/aws/cdk.out/
+infra/aws/dist/
 .DS_Store
 *.log
 coverage/
