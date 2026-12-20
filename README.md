@@ -459,6 +459,17 @@ To run mocked AWS integration unit tests (no Docker or AWS credentials required)
 npm run test:aws
 ```
 
+## Live AWS Deployment (`ap-south-1`, Account `774888248178`)
+
+- **Web App & Dashboard (HTTPS)**: [https://16.4.26.104.nip.io](https://16.4.26.104.nip.io)
+- **Login Portal**: [https://16.4.26.104.nip.io/login](https://16.4.26.104.nip.io/login)
+- **Demo Agent Playground**: [https://16.4.26.104.nip.io/demo](https://16.4.26.104.nip.io/demo)
+- **Admin AWS Status (Auth Required)**: [https://16.4.26.104.nip.io/admin/aws-status](https://16.4.26.104.nip.io/admin/aws-status)
+- **API Health Endpoint**: [https://16.4.26.104.nip.io/health](https://16.4.26.104.nip.io/health)
+- **Remote MCP Endpoint (AgentCore-Ready)**: `https://16.4.26.104.nip.io/mcp`
+- **EC2 Host**: `i-0c6b251be846e3e46` (`t3.medium`, AL2023, ports `80`/`443` only, SSM-managed, IAM instance profile `acg-demo-ec2-profile`)
+- **CloudWatch Dashboard**: `acg-demo-operations` (SNS topic `acg-demo-alarms`)
+
 ## AWS Integration & Deployment
 
 ACG includes a centralized, opt-in AWS integration layer (`src/infrastructure/aws/`) built on AWS SDK for JavaScript v3. It preserves all existing PostgreSQL, Redis, Razorpay manual capture, and Money-Action Gate guarantees. By default `AWS_ENABLED=false` and `QUEUE_PROVIDER=existing` keep local development fully operational without AWS credentials.
@@ -467,18 +478,18 @@ ACG includes a centralized, opt-in AWS integration layer (`src/infrastructure/aw
 
 | Service / Component | Status | Notes |
 |---|---|---|
-| Centralized AWS Config & Clients | **Implemented & verified live** | Default credential chain (`acg-demo` profile locally, IAM roles in prod) |
-| Amazon SQS (+ DLQs) & Outbox Publisher | **Provisioned & verified live on AWS** | 4 encrypted queues + 4 DLQs deployed in `ap-south-1`; live publish/receive/ack verified |
-| Amazon S3 (Catalog & Audit Archives) | **Provisioned & verified live on AWS** | 2 private versioned AES-256 buckets with Block Public Access; live upload/download/SHA-256/redaction verified |
-| AWS IAM (Workload Roles) | **Provisioned live on AWS** | Scoped `acg-demo-api-role`, `acg-demo-worker-role`, and EC2 instance profile deployed |
-| Amazon Bedrock (`Converse` API) | **Implemented; live AWS call pending account verification** | `apac.amazon.nova-lite-v1:0` active in `ap-south-1`; live call returned HTTP 403 account verification (<2h AWS gate) |
-| Remote MCP Streamable HTTP (`/mcp`) | Implemented locally | AgentCore Gateway-ready with Bearer token/JWT auth + legacy SSE & stdio (`src/mcp/stdio.ts`) |
-| EventBridge Scheduler → SQS | CDK stack synthesized (not deployed) | Uses `<aws.scheduler.execution-id>` |
+| Centralized AWS Config & Clients | **Implemented & verified live** | Default credential chain (`acg-demo-ec2-profile` on EC2, `acg-demo` profile locally) |
+| Amazon EC2 + Docker Compose + Caddy HTTPS | **Deployed & verified live** | `https://16.4.26.104.nip.io` (HTTP/2, Let's Encrypt TLS, HSTS, private DB/Redis) |
+| Amazon SQS (+ DLQs) & Outbox Publisher | **Provisioned & verified live on AWS** | 4 encrypted queues + 4 DLQs in `ap-south-1`; live publish/receive/ack & EventBridge drain verified (`75ms`) |
+| EventBridge Scheduler → SQS | **Provisioned & verified live on AWS** | 5 schedules (`acg-demo-scheduler`) using `<aws.scheduler.execution-id>`; live messages processed by EC2 worker |
+| Amazon S3 (Catalog & Audit Archives) | **Provisioned & verified live on AWS** | 2 private versioned AES-256 buckets with Block Public Access; live upload/download/SHA-256/redaction verified (`46ms`) |
+| AWS IAM (Workload Roles) | **Provisioned live on AWS** | Scoped `acg-demo-api-role` (with EC2 SQS consume policy + SSM), `acg-demo-worker-role`, and `acg-demo-scheduler-role` |
+| CloudWatch Logs, Dashboard & Alarms | **Provisioned live on AWS** | 6 log groups, `acg-demo-operations` dashboard, 8 DLQ/backlog alarms -> `acg-demo-alarms`; live EMF emitted |
+| Amazon Bedrock (`Converse` API) | **Implemented; live AWS call pending account verification** | `apac.amazon.nova-lite-v1:0` listed `ACTIVE`; live call returned AWS new-account verification/validation gate |
+| Remote MCP Streamable HTTP (`/mcp`) | **Deployed on EC2** | AgentCore Gateway-ready with optional Bearer token/JWT auth + legacy SSE & stdio (`src/mcp/stdio.ts`) |
 | AWS Secrets Manager | Implemented & tested locally (mocked SDK) | TTL caching + sanitized error messages |
-| CloudWatch Logs & EMF Metrics | Implemented logger + CDK stack synthesized | Structured JSON logs with automatic secret redaction |
-| Admin AWS Status (`/admin/aws-status`) | Implemented & verified in Next.js build | Dynamic Server Component; `OPS_API_TOKEN` never exposed to client JS |
-| AWS CDK (`infra/aws/`) | **Deployed minimal demo stacks** | `acg-demo-queues`, `acg-demo-storage`, `acg-demo-iam` live in `ap-south-1` |
-| EC2 Docker Compose (Profile A) | Config ready (not deployed) | `Dockerfile`, `dashboard/Dockerfile`, `docker-compose.aws.yml`, `deploy/Caddyfile` |
+| Admin AWS Status (`/admin/aws-status`) | **Deployed & verified live** | Unauthenticated requests redirect to `/login`; `/api/v1/ops/aws-status` returns `401` without `OPS_API_TOKEN` |
+| AWS CDK (`infra/aws/`) | **All 5 stacks deployed live** | `queues`, `storage`, `iam`, `scheduler`, `observability` in `ap-south-1` |
 | ECS Fargate / RDS / ElastiCache (Profile B) | Proposed future enhancement | ElastiCache TLS (`REDIS_TLS_ENABLED`) supported |
 
 ### AWS Architecture Overview

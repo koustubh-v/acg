@@ -37,7 +37,13 @@ export class AcgIamStack extends cdk.Stack {
 
     this.apiRole.addToPolicy(
       new iam.PolicyStatement({
-        actions: ['sqs:SendMessage', 'sqs:GetQueueAttributes'],
+        actions: [
+          'sqs:SendMessage',
+          'sqs:ReceiveMessage',
+          'sqs:DeleteMessage',
+          'sqs:ChangeMessageVisibility',
+          'sqs:GetQueueAttributes',
+        ],
         resources: queueArns,
       }),
     );
