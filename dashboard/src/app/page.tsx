@@ -383,7 +383,7 @@ export default async function LandingPage() {
           <div style={{ width: '24px', height: '24px', background: '#171717', color: '#fff', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem' }}>A</div>
           <span>Agent Commerce Gateway</span>
         </Link>
-        <span>Built for Razorpay Buildathon 2026</span>
+        <span>Built for Bharat Builds Tour Hackathon · Winter Hacks · AWS</span>
         <Link href="/login" style={{ color: '#171717', textDecoration: 'none', fontWeight: 500 }}>
           Merchant login <ArrowIcon />
         </Link>
